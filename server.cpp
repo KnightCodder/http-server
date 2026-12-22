@@ -2,15 +2,20 @@
 #include <netinet/in.h>
 #include <arpa/inet.h>
 #include <iostream>
+#include <sys/epoll.h>
 using namespace std;
 
 #define port 8080
 #define ipaddress "192.168.0.103"
 #define backlog 10
+extern int init_connection(int fd);
+
+int epfd;
 
 int main()
 {
     int fd = socket(AF_INET, SOCK_STREAM, 0);
+    epfd = epoll_create1(0);
 
     sockaddr_in addr;
     addr.sin_family=AF_INET;
@@ -29,38 +34,19 @@ int main()
         exit(1);
     }
 
-    sockaddr_in paddr;
-    socklen_t paddrlen=sizeof(paddr);
 
-    int fd1 = accept4(fd,(sockaddr*)&paddr,&paddrlen,0);
-
-    if (fd1<0)
+    while (1)
     {
-        perror("accept");
-    }
-
-    int size=1000;
-    char buf[size];
-    buf[0]=0;
-
-    int r = recv(fd1,buf,size,0);
-    if (r==0)
-    {
-        cout << "shutdown\n";
-    }
-    else if (r<0)
-    {
-        cout << "fuck\n";
-    }
-    else
-    {
-        cout << "message: ";
-        for (int i = 0; i < size; i++)
+        sockaddr_in paddr;
+        socklen_t paddrlen=sizeof(paddr);
+       
+        int fd1 = accept4(fd,(sockaddr*)&paddr,&paddrlen,0);
+        
+        if (fd1<0)
         {
-            if (buf[i]==0)break;
-            cout << buf[i];
+            perror("accept");
         }
-        cout << "\n";
+        init_connection(fd1);
     }
 
     return 0;
