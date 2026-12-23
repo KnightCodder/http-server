@@ -2,12 +2,15 @@
 #include <sys/epoll.h>
 #include "connection.h"
 #include "job_queue.h"
+#include <sys/socket.h>
 using namespace std;
 
 unordered_map<int,Connection> ConnectionTable;
 job_queue jq;
 
 extern int epfd;
+extern void parseHeader(string*data,Request*req);
+extern void requestHandler(int fd, Request*req);
 
 #define MAX_EVENTS 10
 #define NUM_WORKERS 10
@@ -15,10 +18,10 @@ extern int epfd;
 int init_connection(int fd)
 {
     epoll_event ev;
-    ev.events=EPOLLIN;
+    ev.events=EPOLLIN | EPOLLET | EPOLLONESHOT;
     ev.data.fd=fd;
     if (epoll_ctl(epfd,EPOLL_CTL_ADD,fd,&ev)==-1)return -1;
-    ConnectionTable[fd].readData.push_back("");
+    ConnectionTable[fd].readData="";
     return 0;
 }
 
@@ -27,10 +30,76 @@ void *event_handler(void *arg)
     epoll_event job;
     while (jq.pop(&job))
     {
-        if (job.events==EPOLLIN)
+        if (job.events & EPOLLIN)
         {
-            
+            char buff[1024];
+            while(1)
+            {
+                int n=recv(job.data.fd,buff,sizeof(buff),0);
+                if (n>0)
+                {
+                    string *str=&(ConnectionTable[job.data.fd].readData);
+                    Request* req=&ConnectionTable[job.data.fd].request;
+                    for (int i = 0; i < n; i++)
+                    {
+                        if (ConnectionTable[job.data.fd].readState==ReadHeader)
+                        {
+                            str->push_back(buff[i]);
+                            int m=str->size();
+                            if (m>=4)
+                            {
+                                if ((*str)[m-1]=='\n' and (*str)[m-2]=='\r' and (*str)[m-3]=='\n' and (*str)[m-4]=='\r')
+                                {
+                                    parseHeader(str,req);
+                                    str->clear();
+                                    if (req->contentLength>0)
+                                    {
+                                        ConnectionTable[job.data.fd].readState=ReadBody;
+                                    }
+                                    else
+                                    {
+                                        requestHandler(job.data.fd,req);
+                                        req->clear();
+                                    }
+                                }
+                            }
+                        }
+                        else
+                        {
+                            req->body.push_back(buff[i]);
+                            if (req->body.size() == req->contentLength)
+                            {
+                                ConnectionTable[job.data.fd].readState=ReadHeader;
+                                requestHandler(job.data.fd,req);
+                                req->clear();
+                            }
+                        }
+                    }
+                }
+                else if (n==0)
+                {
+                    break;
+                }
+                else
+                {
+                    if (errno==EAGAIN or errno==EWOULDBLOCK)
+                    {
+                        break;
+                    }
+                    else if (errno==EINTR) continue;
+                    else
+                    {
+                        // need to handle ECONNRESET
+                        perror("recv");
+                        break;
+                    }
+                }
+            }
         }
+        epoll_event ev;
+        ev.events=EPOLLIN | EPOLLET | EPOLLONESHOT;
+        ev.data.fd=job.data.fd;
+        epoll_ctl(epfd,EPOLL_CTL_MOD,job.data.fd,&ev);
     }
 }
 
