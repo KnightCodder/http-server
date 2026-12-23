@@ -3,6 +3,7 @@
 #include "connection.h"
 #include "job_queue.h"
 #include <sys/socket.h>
+#include <iostream>
 using namespace std;
 
 unordered_map<int,Connection> ConnectionTable;
@@ -17,16 +18,19 @@ extern void requestHandler(int fd, Request*req);
 
 int init_connection(int fd)
 {
+    // cout << "trying to establish connection with fd : " << fd << endl;
     epoll_event ev;
     ev.events=EPOLLIN | EPOLLET | EPOLLONESHOT;
     ev.data.fd=fd;
     if (epoll_ctl(epfd,EPOLL_CTL_ADD,fd,&ev)==-1)return -1;
     ConnectionTable[fd].readData="";
+    cout << "established connection with fd : " << fd << endl;
     return 0;
 }
 
 void *event_handler(void *arg)
 {
+    // cout << "i am working" << endl;
     epoll_event job;
     while (jq.pop(&job))
     {
@@ -36,6 +40,7 @@ void *event_handler(void *arg)
             while(1)
             {
                 int n=recv(job.data.fd,buff,sizeof(buff),0);
+                cout <<"hello " << n <<endl;
                 if (n>0)
                 {
                     string *str=&(ConnectionTable[job.data.fd].readData);
@@ -101,9 +106,10 @@ void *event_handler(void *arg)
         ev.data.fd=job.data.fd;
         epoll_ctl(epfd,EPOLL_CTL_MOD,job.data.fd,&ev);
     }
+    return NULL;
 }
 
-void epoll_handler()
+void* epoll_handler(void*arg)
 {
     pthread_t worker[NUM_WORKERS];
     for (int i = 0; i < NUM_WORKERS; i++)
@@ -128,4 +134,5 @@ void epoll_handler()
     {
         pthread_join(worker[i],NULL);
     }
+    return NULL;
 }

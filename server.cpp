@@ -3,19 +3,23 @@
 #include <arpa/inet.h>
 #include <iostream>
 #include <sys/epoll.h>
+#include <pthread.h>
 using namespace std;
 
 #define port 8080
 #define ipaddress "192.168.0.103"
 #define backlog 10
 extern int init_connection(int fd);
-
+extern void* epoll_handler(void*arg);
 int epfd;
 
 int main()
 {
     int fd = socket(AF_INET, SOCK_STREAM, 0);
     epfd = epoll_create1(0);
+
+    pthread_t epollworker;
+    pthread_create(&epollworker,NULL,epoll_handler,NULL);
 
     sockaddr_in addr;
     addr.sin_family=AF_INET;
@@ -49,5 +53,6 @@ int main()
         init_connection(fd1);
     }
 
+    pthread_join(epollworker,NULL);
     return 0;
 }
