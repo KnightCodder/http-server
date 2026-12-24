@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml" lang="" xml:lang="">
+<head>
+  <meta charset="utf-8" />
+  <meta name="generator" content="pandoc" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=yes" />
+  <title>README</title>
+  <style>
+    code{white-space: pre-wrap;}
+    span.smallcaps{font-variant: small-caps;}
+    div.columns{display: flex; gap: min(4vw, 1.5em);}
+    div.column{flex: auto; overflow-x: auto;}
+    div.hanging-indent{margin-left: 1.5em; text-indent: -1.5em;}
+    /* The extra [class] is a hack that increases specificity enough to
+       override a similar rule in reveal.js */
+    ul.task-list[class]{list-style: none;}
+    ul.task-list li input[type="checkbox"] {
+      font-size: inherit;
+      width: 0.8em;
+      margin: 0 0.8em 0.2em -1.6em;
+      vertical-align: middle;
+    }
+    .display.math{display: block; text-align: center; margin: 0.5rem auto;}
+  </style>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/github-markdown-css@5.8.1/github-markdown-dark.min.css" />
+</head>
+<body>
+<div class="markdown-body">
+<h1 id="about">about</h1>
+<p><a href="https://github.com/KnightCodder/http-server">GitHub
+repo</a></p>
+<p>This project is an implementation of <strong>http server</strong> in
+cpp using sockets and syscalls. clients and server communicate over TCP
+protocol.</p>
+<p>the goal of this server is to handle requests of multiple clients
+concurretly , parse their request and give appropriate
+response(currently gives a static response, which is this readme
+file).</p>
+<h1 id="how-to-run">how to run</h1>
+<p>this project uses sockets and other linux syscalls. so it will only
+compile and run on linux.</p>
+<p>replace you local ip address with ipaddress variable in server.cpp.
+you can port we you want to.</p>
+<p>in terminal run:</p>
+<pre><code>make
+./server</code></pre>
+<p>now the server is running, to create client you can open
+http://ipaddress:port in your browser. or you can also run
+<code>curl -v http://ipaddress:port</code> in another terminal. make
+sure that client is on same local network as server(over same wifi).</p>
+<h1 id="description">description</h1>
+<p>to handle multiple clients and multiple http requests and responses.
+the server uses epoll with pthreads. epoll so that cpu doesn’t waste
+clock cycle on blocking operation, and worker threads to handle multiple
+recv and send parallelly.</p>
+<p>first it creates a listening socket which accepts any incomming
+connection, it assigns individual connections their own socket. it also
+adds those sockets into epoll (initially for receiving(EPOLLIN)). it
+creates an additional thread which looks epoll events and push them into
+a job queue. a job queue is a queue consisting of jobs(events) protected
+by mutex and used by multiple worker threads. the number of worker
+threads is defined in definition.h . those worker threads take an event
+starts working on it. there are two types of event reading and writing.
+the http server must support partial reads and partial writes , that is
+because there is no guarantee than data transfer will happen in one
+request it might take many. because of this i needed to create a
+connectionTable which store connection data for different
+connections(keys are fd). a connection data consists of the readData(so
+that data keeps appending over many epoll events), and
+readState(readHeader or readBody). initially the data is treated as
+header data and we reach header has ended, so we first parse the header.
+then look for content-length which specificies number of bytes in body.
+we change the flag from readHeader to readBody, now data is treated as
+body and body is size is equal to content-length , the flag changes back
+to readHeader. the connectionTable also consists of writeQueue, this
+queue consists of responses that are yet to be send. we push our
+generated response into this queue if the only consists of this response
+that means there are no prior response to send first, we try to send the
+response generated directly is all data is sent than good. otherwise
+EPOLLOUT will take care of rest. EPOLLOUT will tell if the socket is
+ready to send data, so we will try to send data as long as the queue
+gets emptied or the socket tells us to chill out via errno==EAGAIN, if
+that so than we stop. and at the end client has send all data than we
+stop epoll to give us EPOLLIN and if only queue is not empty we let
+epoll give us EPOLLOUT. if the there is no data to read and queue is
+empty that means the connection has ended and then we remove the
+connection from connection table and close the socket.</p>
+<p>for shutdown when the server receives SIGINTR(ctrl+C) or SIGTERM the
+server closes the listening socket, waits for all threads to finish and
+then closes epoll. and return 0. currently i am relying on kernel to
+clean remaining sockets.</p>
+<h1 id="future-goals-and-current-bugs">future goals and current
+bugs</h1>
+<p>first of all this project is currently not polished. it has bugs like
+- there is no limit on how large of a request a client could send. - it
+does not check whether the request is correct or not. - it doesn’t
+closes connections correctly. - error handling is not good.</p>
+<p>so will working fixing these and also i have other future goals with
+this project - it currently servers a static .html file, i want to make
+it so that it can do more. - convert generateResponse functino in
+response.cpp into a router so that way i can host dynamic websites. -
+there are so many concepts in http-server, i feel like that this is
+nothing rightnow, so in future i will make sure that this project
+correctly handles other features aswell. - makefile and overall
+structure of this project is not that good, it works but not that
+good.</p>
+<h2 id="convert-readme.md-into-index.html">convert readme.md into
+index.html</h2>
+<pre><code>echo &#39;&lt;div class=&quot;markdown-body&quot;&gt;&#39; &gt; before.html
+
+echo &#39;&lt;/div&gt;&#39; &gt; after.html
+
+pandoc README.md -o index.html --standalone --css=&quot;https://cdn.jsdelivr.net/npm/github-markdown-css@5.8.1/github-markdown-dark.min.css&quot; --include-before-body=before.html --include-after-body=after.html</code></pre>
+</div>
+</body>
+</html>
