@@ -1,21 +1,17 @@
 #include <signal.h>
 #include "definition.h"
-#include <pthread.h>
-#include <stdlib.h>
 
 extern pthread_t worker[NUM_WORKERS];
-extern int epfd,fd;
+extern int shutdown_fd;;
 extern pthread_t epollworker;
 
+volatile sig_atomic_t serverShutdown=0;
 
 void handler(int sig)
 {
-    if (sig==SIGTERM or sig==SIGINT)
-    {
-        // close(fd);
-        // close(epfd);
-        exit(0);
-    }
+    serverShutdown=1;
+    int x=1;
+    write(shutdown_fd,&x,sizeof(x));
 }
 
 void init_signalHandler()
@@ -25,6 +21,6 @@ void init_signalHandler()
     sigemptyset(&sa.sa_mask);
     sa.sa_flags=0;
 
-    // sigaction(SIGINT,&sa,0);
-    // sigaction(SIGTERM,&sa,0);
+    sigaction(SIGINT,&sa,0);
+    sigaction(SIGTERM,&sa,0);
 }

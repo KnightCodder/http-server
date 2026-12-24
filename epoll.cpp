@@ -5,6 +5,7 @@
 #include <sys/socket.h>
 #include <iostream>
 #include "definition.h"
+#include <sys/eventfd.h>
 using namespace std;
 
 unordered_map<int,Connection> ConnectionTable;
@@ -13,6 +14,7 @@ job_queue jq;
 extern int epfd;
 extern void parseHeader(string*data,Request*req);
 extern void requestHandler(int fd, Request*req);
+int shutdown_fd;
 
 int init_connection(int fd)
 {
@@ -118,6 +120,11 @@ void *event_handler(void *arg)
 pthread_t worker[NUM_WORKERS];
 void* epoll_handler(void*arg)
 {
+    eventfd(0,EFD_NONBLOCK);
+    epoll_event ev{};
+    ev.events=EPOLLIN;
+    ev.data.fd=shutdown_fd;
+    epoll_ctl(epfd,EPOLL_CTL_ADD,shutdown_fd,&ev);
     for (int i = 0; i < NUM_WORKERS; i++)
     {
         pthread_create(worker+i,NULL,event_handler,NULL);
@@ -129,6 +136,11 @@ void* epoll_handler(void*arg)
         int n=epoll_wait(epfd,events,MAX_EVENTS,-1);
         for (int i = 0; i < n; i++)
         {
+            if (events[i].data.fd==shutdown_fd)
+            {
+                f=false;
+                break;
+            }
             if (jq.push(events[i])==-1)
             {
                 f=false;
@@ -136,6 +148,7 @@ void* epoll_handler(void*arg)
             } 
         }    
     }
+    jq.shutdownQueue();
     for (int i = 0; i < NUM_WORKERS; i++)
     {
         pthread_join(worker[i],NULL);

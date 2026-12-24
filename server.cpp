@@ -4,6 +4,7 @@
 #include <iostream>
 #include <sys/epoll.h>
 #include <pthread.h>
+#include <signal.h>
 using namespace std;
 
 #define port 8080
@@ -12,6 +13,7 @@ using namespace std;
 extern int init_connection(int fd);
 extern void* epoll_handler(void*arg);
 extern void init_signalHandler();
+extern volatile sig_atomic_t serverShutdown;
 int epfd,fd;
 pthread_t epollworker;
 
@@ -41,7 +43,7 @@ int main()
     }
 
 
-    while (1)
+    while (serverShutdown==0)
     {
         sockaddr_in paddr;
         socklen_t paddrlen=sizeof(paddr);
@@ -54,7 +56,8 @@ int main()
         }
         init_connection(fd1);
     }
-
+    close(fd);
     pthread_join(epollworker,NULL);
+    close(epfd);
     return 0;
 }
