@@ -1,6 +1,6 @@
 #include <string>
-#include <vector>
 #include <unordered_map>
+#include <queue>
 
 using namespace std;
 
@@ -15,7 +15,7 @@ struct Request
     unordered_map<string,string>headers;
     int contentLength=0;
     string body;
-
+    
     void clear()
     {
         method.clear();
@@ -27,10 +27,22 @@ struct Request
     }
 };
 
+struct Response
+{
+    string version;
+    int status_code;
+    string description;
+    unordered_map<string,string>headers;
+    int contentLength=0;
+    string body;
+};
+
 struct Connection
 {
     string readData;
     bool readClosed=false;
     Request request;
     int readState=ReadHeader; // 0:header 1:body
+
+    queue<pair<int,string>> writeQueue; // number of bytes sent , response
 };

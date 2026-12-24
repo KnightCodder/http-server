@@ -1,8 +1,14 @@
 #include "connection.h"
 #include <sys/socket.h>
+
+extern Response generateResponse(Request*req);
+extern void stringify_response(Response*res,string*str);
+extern unordered_map<int,Connection> ConnectionTable;
+
 void requestHandler(int fd, Request*req)
 {
-    string message = "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: 31\r\nConnection: close\r\n\r\n<html><body>Hello!</body></html>";
-    send(fd,message.data(),message.size(),0);
-
+    Response res=generateResponse(req);
+    string str;
+    stringify_response(&res,&str);
+    ConnectionTable[fd].writeQueue.push(make_pair(0,str));
 }

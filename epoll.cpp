@@ -6,6 +6,7 @@
 #include <iostream>
 #include "definition.h"
 #include <sys/eventfd.h>
+#include <unistd.h>
 using namespace std;
 
 unordered_map<int,Connection> ConnectionTable;
@@ -14,6 +15,8 @@ job_queue jq;
 extern int epfd;
 extern void parseHeader(string*data,Request*req);
 extern void requestHandler(int fd, Request*req);
+extern void init_signalHandler();
+
 int shutdown_fd;
 
 int init_connection(int fd)
@@ -26,6 +29,13 @@ int init_connection(int fd)
     ConnectionTable[fd].readData="";
     cout << "established connection with fd : " << fd << endl;
     return 0;
+}
+
+void close_connection(int fd)
+{
+    epoll_ctl(epfd,EPOLL_CTL_DEL,fd,NULL);
+    ConnectionTable.erase(fd);
+    close(fd);
 }
 
 void *event_handler(void *arg)
@@ -64,6 +74,31 @@ void *event_handler(void *arg)
                                     else
                                     {
                                         requestHandler(job.data.fd,req);
+                                        if (ConnectionTable[job.data.fd].writeQueue.size()==1)
+                                        {
+                                            string *str1=&(ConnectionTable[job.data.fd].writeQueue.front().second);
+                                            while (1)
+                                            {
+                                                int n=send(job.data.fd,str1->data(), str1->size(),0);
+                                                if (n<str1->size() or n<0)
+                                                {
+                                                    if (n<0)
+                                                    {
+                                                        if (errno==EINTR) continue;
+                                                    }
+                                                    else
+                                                    {
+                                                        ConnectionTable[job.data.fd].writeQueue.front().first=n;
+                                                    }
+                                                }
+                                                else
+                                                {
+                                                    ConnectionTable[job.data.fd].writeQueue.pop();
+                                                }
+                                                break;
+                                            }
+                                        }
+
                                         req->clear();
                                     }
                                 }
@@ -76,6 +111,30 @@ void *event_handler(void *arg)
                             {
                                 ConnectionTable[job.data.fd].readState=ReadHeader;
                                 requestHandler(job.data.fd,req);
+                                if (ConnectionTable[job.data.fd].writeQueue.size()==1)
+                                {
+                                    string *str1=&(ConnectionTable[job.data.fd].writeQueue.front().second);
+                                    while (1)
+                                    {
+                                        int n=send(job.data.fd,str1->data(), str1->size(),0);
+                                        if (n<str1->size() or n<0)
+                                        {
+                                            if (n<0)
+                                            {
+                                                if (errno==EINTR) continue;
+                                            }
+                                            else
+                                            {
+                                                ConnectionTable[job.data.fd].writeQueue.front().first=n;
+                                            }
+                                        }
+                                        else
+                                        {
+                                            ConnectionTable[job.data.fd].writeQueue.pop();
+                                        }
+                                        break;
+                                    }
+                                }
                                 req->clear();
                             }
                         }
@@ -102,14 +161,63 @@ void *event_handler(void *arg)
                 }
             }
         }
+        if (job.events&EPOLLOUT)
+        {
+            bool flag=false;
+            while (not ConnectionTable[job.data.fd].writeQueue.empty())
+            {
+                int*i=&(ConnectionTable[job.data.fd].writeQueue.front().first);
+                string*str=&(ConnectionTable[job.data.fd].writeQueue.front().second);
+
+                while (1)
+                {
+                    if ((*i)>=str->size())
+                    {
+                        ConnectionTable[job.data.fd].writeQueue.pop();
+                        break;
+                    }
+
+                    int n=send(job.data.fd,&(str->data()[*i]), str->size()-(*i),0);
+                    if (n<0)
+                    {
+                        if (errno==EINTR) continue;
+                        if (errno==EWOULDBLOCK or errno==EAGAIN)
+                        {
+                            flag=true;
+                            break;
+                        }
+                        perror("send");
+                        flag=true;
+                        break;
+                    }
+                    else
+                    {
+                        (*i)+=n;
+                    }
+                }
+                if (flag)break;
+            }
+        }
+
         if (ConnectionTable[job.data.fd].readClosed)
         {
-            epoll_ctl(epfd,EPOLL_CTL_DEL,job.data.fd,NULL);
+            if (ConnectionTable[job.data.fd].writeQueue.empty())
+            {
+                close_connection(job.data.fd);
+            }
+            else
+            {
+                epoll_event ev;
+                ev.events=EPOLLOUT | EPOLLET | EPOLLONESHOT;
+                ev.data.fd=job.data.fd;
+                epoll_ctl(epfd,EPOLL_CTL_MOD,job.data.fd,&ev);
+            }
         }
         else
         {
             epoll_event ev;
             ev.events=EPOLLIN | EPOLLET | EPOLLONESHOT;
+            if (not ConnectionTable[job.data.fd].writeQueue.empty()) ev.events |= EPOLLOUT;
             ev.data.fd=job.data.fd;
             epoll_ctl(epfd,EPOLL_CTL_MOD,job.data.fd,&ev);
         }
@@ -120,11 +228,14 @@ void *event_handler(void *arg)
 pthread_t worker[NUM_WORKERS];
 void* epoll_handler(void*arg)
 {
-    eventfd(0,EFD_NONBLOCK);
+    shutdown_fd = eventfd(0,EFD_NONBLOCK);
     epoll_event ev{};
     ev.events=EPOLLIN;
     ev.data.fd=shutdown_fd;
     epoll_ctl(epfd,EPOLL_CTL_ADD,shutdown_fd,&ev);
+
+    init_signalHandler();
+
     for (int i = 0; i < NUM_WORKERS; i++)
     {
         pthread_create(worker+i,NULL,event_handler,NULL);

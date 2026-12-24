@@ -1,5 +1,6 @@
 #include <signal.h>
 #include "definition.h"
+#include <iostream>
 
 extern pthread_t worker[NUM_WORKERS];
 extern int shutdown_fd;;
@@ -10,7 +11,7 @@ volatile sig_atomic_t serverShutdown=0;
 void handler(int sig)
 {
     serverShutdown=1;
-    int x=1;
+    u_int64_t x=1;
     write(shutdown_fd,&x,sizeof(x));
 }
 

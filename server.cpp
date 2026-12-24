@@ -12,19 +12,17 @@ using namespace std;
 #define backlog 10
 extern int init_connection(int fd);
 extern void* epoll_handler(void*arg);
-extern void init_signalHandler();
 extern volatile sig_atomic_t serverShutdown;
 int epfd,fd;
 pthread_t epollworker;
 
 int main()
 {
-    init_signalHandler();
     fd = socket(AF_INET, SOCK_STREAM, 0);
     epfd = epoll_create1(0);
-
+    
     pthread_create(&epollworker,NULL,epoll_handler,NULL);
-
+    
     sockaddr_in addr;
     addr.sin_family=AF_INET;
     addr.sin_port=htons(port);
@@ -52,9 +50,13 @@ int main()
         
         if (fd1<0)
         {
+            if (errno == EINTR) continue;
             perror("accept");
         }
-        init_connection(fd1);
+        else
+        {
+            init_connection(fd1);
+        }
     }
     close(fd);
     pthread_join(epollworker,NULL);
