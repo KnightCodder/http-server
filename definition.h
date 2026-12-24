@@ -1,0 +1,2 @@
+#define MAX_EVENTS 10
+#define NUM_WORKERS 10

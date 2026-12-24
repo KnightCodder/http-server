@@ -11,14 +11,16 @@ using namespace std;
 #define backlog 10
 extern int init_connection(int fd);
 extern void* epoll_handler(void*arg);
-int epfd;
+extern void init_signalHandler();
+int epfd,fd;
+pthread_t epollworker;
 
 int main()
 {
-    int fd = socket(AF_INET, SOCK_STREAM, 0);
+    init_signalHandler();
+    fd = socket(AF_INET, SOCK_STREAM, 0);
     epfd = epoll_create1(0);
 
-    pthread_t epollworker;
     pthread_create(&epollworker,NULL,epoll_handler,NULL);
 
     sockaddr_in addr;

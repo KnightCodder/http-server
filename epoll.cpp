@@ -4,6 +4,7 @@
 #include "job_queue.h"
 #include <sys/socket.h>
 #include <iostream>
+#include "definition.h"
 using namespace std;
 
 unordered_map<int,Connection> ConnectionTable;
@@ -12,9 +13,6 @@ job_queue jq;
 extern int epfd;
 extern void parseHeader(string*data,Request*req);
 extern void requestHandler(int fd, Request*req);
-
-#define MAX_EVENTS 10
-#define NUM_WORKERS 10
 
 int init_connection(int fd)
 {
@@ -40,7 +38,7 @@ void *event_handler(void *arg)
             while(1)
             {
                 int n=recv(job.data.fd,buff,sizeof(buff),0);
-                cout <<"hello " << n <<endl;
+                // cout <<"hello " << n <<endl;
                 if (n>0)
                 {
                     string *str=&(ConnectionTable[job.data.fd].readData);
@@ -83,6 +81,7 @@ void *event_handler(void *arg)
                 }
                 else if (n==0)
                 {
+                    ConnectionTable[job.data.fd].readClosed=true;
                     break;
                 }
                 else
@@ -101,17 +100,24 @@ void *event_handler(void *arg)
                 }
             }
         }
-        epoll_event ev;
-        ev.events=EPOLLIN | EPOLLET | EPOLLONESHOT;
-        ev.data.fd=job.data.fd;
-        epoll_ctl(epfd,EPOLL_CTL_MOD,job.data.fd,&ev);
+        if (ConnectionTable[job.data.fd].readClosed)
+        {
+            epoll_ctl(epfd,EPOLL_CTL_DEL,job.data.fd,NULL);
+        }
+        else
+        {
+            epoll_event ev;
+            ev.events=EPOLLIN | EPOLLET | EPOLLONESHOT;
+            ev.data.fd=job.data.fd;
+            epoll_ctl(epfd,EPOLL_CTL_MOD,job.data.fd,&ev);
+        }
     }
     return NULL;
 }
 
+pthread_t worker[NUM_WORKERS];
 void* epoll_handler(void*arg)
 {
-    pthread_t worker[NUM_WORKERS];
     for (int i = 0; i < NUM_WORKERS; i++)
     {
         pthread_create(worker+i,NULL,event_handler,NULL);

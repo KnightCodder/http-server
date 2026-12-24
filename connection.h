@@ -30,6 +30,7 @@ struct Request
 struct Connection
 {
     string readData;
+    bool readClosed=false;
     Request request;
     int readState=ReadHeader; // 0:header 1:body
 };
